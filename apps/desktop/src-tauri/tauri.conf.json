@@ -15,15 +15,16 @@
         "label": "main",
         "title": "Personal AI",
         "width": 800,
-        "height": 600,
-        "minWidth": 400,
+        "height": 660,
+        "minWidth": 320,
         "minHeight": 300,
         "resizable": true,
         "center": true,
         "alwaysOnTop": true,
         "visible": true,
         "skipTaskbar": true,
-        "decorations": true
+        "decorations": false,
+        "transparent": true
       }
     ],
     "security": {
@@ -33,6 +34,9 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "resources": {
+      "../../../services/python": "services/python"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

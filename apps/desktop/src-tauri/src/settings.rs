@@ -34,7 +34,7 @@ fn database_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(directory.join("personal-ai.db"))
 }
 
-fn open_database(app: &AppHandle) -> Result<Connection, String> {
+pub(crate) fn open_database(app: &AppHandle) -> Result<Connection, String> {
     let path = database_path(app)?;
 
     let connection = Connection::open(path)
@@ -112,6 +112,235 @@ pub fn save_setting(
             rusqlite::params![key, value.to_string()],
         )
         .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+pub fn load_lm_studio_url(app: &AppHandle) -> Result<String, String> {
+    let connection = open_database(app)?;
+
+    let url = connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["lmStudioUrl"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+
+    Ok(url.unwrap_or_else(|| "http://localhost:1235/v1".to_string()))
+}
+
+pub fn save_lm_studio_url(
+    app: &AppHandle,
+    url: &str,
+) -> Result<(), String> {
+    let url = url.trim().trim_end_matches('/');
+
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("La dirección debe comenzar con http:// o https://".into());
+    }
+
+    let connection = open_database(app)?;
+
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["lmStudioUrl", url],
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+
+pub fn load_lm_studio_model(
+    app: &AppHandle,
+) -> Result<Option<String>, String> {
+    let connection = open_database(app)?;
+
+    connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["lmStudioModel"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())
+}
+
+pub fn save_lm_studio_model(
+    app: &AppHandle,
+    model: &str,
+) -> Result<(), String> {
+    let model = model.trim();
+
+    if model.is_empty() {
+        return Err("Debes seleccionar un modelo válido".into());
+    }
+
+    let connection = open_database(app)?;
+
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["lmStudioModel", model],
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+
+
+pub fn load_active_ai_provider(
+    app: &AppHandle,
+) -> Result<String, String> {
+    let connection = open_database(app)?;
+
+    let provider = connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["activeAIProvider"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+
+    Ok(provider.unwrap_or_else(|| "lmStudio".to_string()))
+}
+
+pub fn save_active_ai_provider(
+    app: &AppHandle,
+    provider: &str,
+) -> Result<(), String> {
+    if !matches!(provider, "lmStudio" | "openAI" | "anthropic" | "gemini" | "grok") {
+        return Err("Proveedor de IA no disponible".into());
+    }
+
+    let connection = open_database(app)?;
+
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["activeAIProvider", provider],
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+
+
+pub fn load_ai_model(
+    app: &AppHandle,
+    provider: &str,
+) -> Result<Option<String>, String> {
+    if !matches!(provider, "openAI" | "anthropic") {
+        return Err("Proveedor no válido para consultar el modelo".into());
+    }
+
+    let connection = open_database(app)?;
+    let key = format!("aiModel:{provider}");
+
+    connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            [&key],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())
+}
+
+pub fn save_ai_model(
+    app: &AppHandle,
+    provider: &str,
+    model: &str,
+) -> Result<(), String> {
+    if !matches!(provider, "openAI" | "anthropic") {
+        return Err("Proveedor no válido para guardar el modelo".into());
+    }
+
+    let model = model.trim();
+
+    if model.is_empty() {
+        return Err("Debes seleccionar un modelo válido".into());
+    }
+
+    let connection = open_database(app)?;
+    let key = format!("aiModel:{provider}");
+
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![key, model],
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+const DEFAULT_MAX_OUTPUT_TOKENS: u32 = 2048;
+const MIN_MAX_OUTPUT_TOKENS: u32 = 256;
+const MAX_MAX_OUTPUT_TOKENS: u32 = 32768;
+
+pub fn load_max_output_tokens(app: &AppHandle) -> Result<u32, String> {
+    let connection = open_database(app)?;
+
+    let value = connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["maxOutputTokens"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+
+    match value {
+        Some(value) => {
+            let tokens = value
+                .parse::<u32>()
+                .map_err(|_| "El límite de tokens guardado no es válido".to_string())?;
+
+            validate_max_output_tokens(tokens)?;
+            Ok(tokens)
+        }
+        None => Ok(DEFAULT_MAX_OUTPUT_TOKENS),
+    }
+}
+
+pub fn save_max_output_tokens(
+    app: &AppHandle,
+    tokens: u32,
+) -> Result<(), String> {
+    validate_max_output_tokens(tokens)?;
+
+    let connection = open_database(app)?;
+
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["maxOutputTokens", tokens.to_string()],
+        )
+        .map_err(|error| error.to_string())?;
+
+    Ok(())
+}
+
+fn validate_max_output_tokens(tokens: u32) -> Result<(), String> {
+    if !(MIN_MAX_OUTPUT_TOKENS..=MAX_MAX_OUTPUT_TOKENS).contains(&tokens) {
+        return Err(format!(
+            "El límite debe estar entre {} y {} tokens",
+            MIN_MAX_OUTPUT_TOKENS,
+            MAX_MAX_OUTPUT_TOKENS
+        ));
+    }
 
     Ok(())
 }

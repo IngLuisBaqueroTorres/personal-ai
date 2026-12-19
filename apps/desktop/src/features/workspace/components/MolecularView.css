@@ -1,0 +1,300 @@
+.molecular-view {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  place-items: center;
+  overflow: hidden;
+  background: transparent;
+}
+
+.molecular-art {
+  position: absolute;
+  inset: 10px;
+  width: auto;
+  height: auto;
+}
+
+.molecular-art canvas{
+  --molecular-light: color-mix(in srgb, var(--molecular-color) 34%, white);
+  --molecular-dark: color-mix(in srgb, var(--molecular-color) 75%, #071521);
+
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.orbit-path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--molecular-color) 35%, transparent);
+  stroke-width: 0.85;
+}
+
+.orbit-path-tracked {
+  stroke: color-mix(in srgb, var(--molecular-light) 82%, transparent);
+  stroke-width: 1.1;
+  stroke-dasharray: 2 4;
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--molecular-color) 75%, transparent));
+}
+
+.field-shell,
+.field-equator {
+  fill: none;
+  stroke: color-mix(in srgb, var(--molecular-color) 24%, transparent);
+  stroke-width: 0.8;
+}
+
+.field-shell-wide {
+  stroke: color-mix(in srgb, var(--molecular-color) 36%, transparent);
+  stroke-dasharray: 1 4;
+}
+
+.field-shell-tilted {
+  stroke: color-mix(in srgb, var(--molecular-color) 28%, transparent);
+  stroke-dasharray: 1 5;
+}
+
+.field-shell-inner {
+  stroke: color-mix(in srgb, var(--molecular-color) 31%, transparent);
+  stroke-dasharray: 2 5;
+}
+
+.field-equator {
+  stroke: color-mix(in srgb, var(--molecular-light) 78%, transparent);
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--molecular-color) 80%, transparent));
+}
+
+.globe-meridian,
+.globe-latitude {
+  fill: none;
+  stroke: color-mix(in srgb, var(--molecular-color) 52%, transparent);
+  stroke-width: 0.9;
+  stroke-dasharray: 1.5 3.5;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--molecular-color) 48%, transparent));
+}
+
+.globe-equator {
+  stroke: color-mix(in srgb, var(--molecular-light) 66%, transparent);
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--molecular-color) 68%, transparent));
+}
+
+.molecular-mesh line {
+  stroke: color-mix(in srgb, var(--molecular-color) 82%, #071521);
+  stroke-width: 0.72;
+}
+
+.molecular-atoms circle {
+  fill: var(--molecular-light);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--molecular-color) 86%, transparent));
+}
+
+.molecular-aura {
+  fill: url(#molecular-aura);
+  animation: aura-pulse 3.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.molecular-core-atoms circle {
+  fill: var(--molecular-light);
+  filter: drop-shadow(0 0 4px var(--molecular-color));
+}
+
+.molecular-core-halo {
+  fill: url(#molecular-aura);
+  opacity: 0.95;
+  animation: core-pulse 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.molecular-core {
+  fill: var(--molecular-light);
+  filter: drop-shadow(0 0 6px var(--molecular-light)) drop-shadow(0 0 17px var(--molecular-color));
+}
+
+.electron {
+  fill: var(--molecular-light);
+  stroke: var(--molecular-dark);
+  stroke-width: 0.35;
+  filter: drop-shadow(0 0 6px var(--molecular-color));
+}
+
+.electron-back {
+  fill: var(--molecular-color);
+  stroke: var(--molecular-dark);
+  filter: drop-shadow(0 0 4px var(--molecular-color));
+}
+
+.electron-front {
+  fill: var(--molecular-light);
+  stroke: var(--molecular-color);
+  filter: drop-shadow(0 0 7px var(--molecular-light));
+}
+
+.electron-bright {
+  fill: white;
+  stroke: var(--molecular-light);
+  filter: drop-shadow(0 0 8px var(--molecular-light));
+}
+
+.molecular-drag-handle {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 50%;
+  display: grid;
+  width: 34px;
+  height: 14px;
+  padding: 0;
+  place-items: center;
+  transform: translateX(-50%);
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.molecular-drag-handle span {
+  width: 19px;
+  height: 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--molecular-light) 42%, transparent);
+  transition: background 140ms ease, width 140ms ease;
+}
+
+.molecular-drag-handle:hover span,
+.molecular-drag-handle:focus-visible span {
+  width: 25px;
+  background: var(--molecular-light);
+}
+
+.molecular-drag-handle:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--molecular-light) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.molecular-center-button {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: 148px;
+  height: 148px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.molecular-center-button:focus-visible {
+  outline: 1px solid var(--molecular-light);
+  outline-offset: 1px;
+}
+
+.greeting-backdrop {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgb(0 5 10 / 48%);
+  animation: appear 180ms ease-out;
+}
+
+.greeting-popup {
+  position: relative;
+  width: min(300px, 100%);
+  padding: 29px 24px 23px;
+  border: 1px solid rgb(83 217 224 / 40%);
+  border-radius: 15px;
+  text-align: center;
+  background: linear-gradient(145deg, #102634, #0a1620);
+  box-shadow: 0 14px 55px rgb(0 0 0 / 50%), 0 0 30px rgb(64 199 210 / 11%);
+  animation: popup-in 260ms cubic-bezier(.2, .8, .2, 1);
+}
+
+.greeting-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 25px;
+  height: 25px;
+  border: 0;
+  border-radius: 5px;
+  color: #99bac5;
+  background: transparent;
+  font-size: 19px;
+}
+
+.greeting-close:hover {
+  color: white;
+  background: rgb(255 255 255 / 9%);
+}
+
+.greeting-spark {
+  color: #73e5e9;
+  font-size: 22px;
+  text-shadow: 0 0 17px #41cdd8;
+}
+
+.greeting-popup h1 {
+  margin: 11px 0 7px;
+  color: #e8fbff;
+  font-size: 20px;
+}
+
+.greeting-popup p {
+  margin: 0;
+  color: #88a9b5;
+  font-size: 11px;
+}
+
+.greeting-home {
+  margin-top: 17px;
+  padding: 7px 10px;
+  border: 1px solid rgb(83 217 224 / 35%);
+  border-radius: 6px;
+  color: #8de8eb;
+  background: rgb(28 117 128 / 17%);
+  font-size: 9px;
+}
+
+.greeting-home:hover {
+  background: rgb(28 117 128 / 32%);
+}
+
+@keyframes core-pulse {
+  0%, 100% { opacity: .76; transform: scale(.9); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes aura-pulse {
+  0%, 100% { opacity: .7; transform: scale(.96); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+
+@keyframes popup-in {
+  from { opacity: 0; transform: translateY(9px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .molecular-aura,
+  .molecular-core-halo,
+  .greeting-backdrop,
+  .greeting-popup {
+    animation: none;
+  }
+}

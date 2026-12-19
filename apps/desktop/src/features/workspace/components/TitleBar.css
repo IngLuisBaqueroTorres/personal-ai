@@ -1,0 +1,213 @@
+.titlebar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 58px;
+  padding: 0 12px 0 15px;
+  border-bottom: 1px solid rgb(82 198 220 / 16%);
+  background: rgb(7 20 30 / 88%);
+  user-select: none;
+}
+
+.titlebar-brand,
+.titlebar-actions,
+.window-controls,
+.view-switcher {
+  display: flex;
+  align-items: center;
+}
+
+.titlebar-brand {
+  min-width: 0;
+  gap: 9px;
+}
+
+.brand-mark {
+  display: grid;
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #41d5e0;
+  border-radius: 50%;
+  color: #70e7ee;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 0 13px rgb(65 213 224 / 20%);
+  cursor: grab;
+  touch-action: none;
+}
+
+.brand-mark:active {
+  cursor: grabbing;
+}
+
+.brand-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.brand-copy strong {
+  color: #e9f8ff;
+  font-size: 9px;
+  letter-spacing: 2px;
+}
+
+.brand-copy small {
+  color: #61bac8;
+  font-size: 7px;
+  letter-spacing: 1.2px;
+}
+
+.view-switcher {
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgb(74 150 168 / 20%);
+  border-radius: 8px;
+  background: rgb(3 12 19 / 45%);
+}
+
+.view-switcher button,
+.toolbar-button,
+.window-control {
+  border: 0;
+  color: #99b4c3;
+  background: transparent;
+}
+
+.view-switcher button {
+  padding: 6px 9px;
+  border-radius: 5px;
+  font-size: 9px;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.view-switcher button:hover,
+.view-switcher button.active {
+  color: #83f0f3;
+  background: rgb(40 159 176 / 18%);
+}
+
+.view-switcher button:disabled,
+.toolbar-button:disabled {
+  cursor: default;
+  opacity: .48;
+}
+
+.view-switcher button:disabled:hover {
+  color: #99b4c3;
+  background: transparent;
+}
+
+.titlebar-actions {
+  gap: 7px;
+}
+
+.opacity-control {
+  position: relative;
+}
+
+.toolbar-button {
+  display: grid;
+  width: 29px;
+  height: 29px;
+  place-items: center;
+  border-radius: 6px;
+  font-size: 17px;
+}
+
+.toolbar-button:hover,
+.toolbar-button.selected {
+  color: #76e5ec;
+  background: rgb(48 153 169 / 17%);
+}
+
+.opacity-popover {
+  position: absolute;
+  top: 39px;
+  right: -40px;
+  z-index: 10;
+  width: 205px;
+  padding: 13px;
+  border: 1px solid rgb(86 183 197 / 26%);
+  border-radius: 9px;
+  background: #0c1a25;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 40%);
+}
+
+.opacity-popover label,
+.opacity-range-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #a9c2ce;
+  font-size: 10px;
+}
+
+.opacity-popover label strong {
+  color: #7ce6ec;
+  font-size: 11px;
+}
+
+.opacity-popover input {
+  width: 100%;
+  margin: 14px 0 5px;
+  accent-color: #3bd4de;
+}
+
+.opacity-popover input:disabled {
+  cursor: default;
+}
+
+.opacity-range-labels {
+  color: #6b8795;
+  font-size: 8px;
+}
+
+.window-controls {
+  gap: 3px;
+  padding-left: 6px;
+  border-left: 1px solid rgb(82 198 220 / 16%);
+}
+
+.window-control {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 5px;
+  font-size: 16px;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.window-control:hover {
+  color: #e5f8ff;
+  background: rgb(110 163 178 / 18%);
+}
+
+.window-control.close:hover {
+  color: white;
+  background: #ca4f5c;
+}
+
+@media (max-width: 440px) {
+  .titlebar {
+    gap: 6px;
+    padding-right: 7px;
+    padding-left: 9px;
+  }
+
+  .brand-copy {
+    display: none;
+  }
+
+  .view-switcher button {
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+}

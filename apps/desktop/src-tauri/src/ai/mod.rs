@@ -1,0 +1,9 @@
+pub mod providers;
+pub mod lm_studio;
+pub mod traits;
+pub mod registry;
+pub mod credentials;
+pub mod openai;
+pub mod service;
+pub mod commands;
+pub mod anthropic;

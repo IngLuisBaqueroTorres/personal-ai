@@ -1,0 +1,138 @@
+
+.message-content {
+  width: 100%;
+  color: #dcf4f8;
+  font-size: 11px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.message-content > :first-child {
+  margin-top: 0;
+}
+
+.message-content > :last-child {
+  margin-bottom: 0;
+}
+
+.message-content p {
+  margin: 8px 0;
+}
+
+.message-content h1,
+.message-content h2,
+.message-content h3,
+.message-content h4 {
+  margin: 16px 0 8px;
+  color: #8cecf0;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.message-content h1 {
+  font-size: 17px;
+}
+
+.message-content h2 {
+  font-size: 15px;
+}
+
+.message-content h3 {
+  font-size: 13px;
+}
+
+.message-content h4 {
+  font-size: 12px;
+}
+
+.message-content strong {
+  color: #a6f4f3;
+  font-weight: 700;
+}
+
+.message-content em {
+  color: #b5cbd2;
+}
+
+.message-content ul,
+.message-content ol {
+  margin: 9px 0;
+  padding-left: 22px;
+}
+
+.message-content li {
+  margin: 4px 0;
+  padding-left: 2px;
+}
+
+.message-content li::marker {
+  color: #53d3dd;
+}
+
+.message-content blockquote {
+  margin: 12px 0;
+  padding: 7px 12px;
+  border-left: 3px solid #45cbd5;
+  border-radius: 0 6px 6px 0;
+  color: #9cbac4;
+  background: rgb(47 135 148 / 12%);
+}
+
+.message-content blockquote > :first-child {
+  margin-top: 0;
+}
+
+.message-content blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.message-content a {
+  color: #6de3ed;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.message-content a:hover {
+  color: #b0faff;
+}
+
+.message-content hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid rgb(82 198 220 / 22%);
+}
+
+.message-content table {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+
+.message-content th,
+.message-content td {
+  padding: 7px 10px;
+  border: 1px solid rgb(82 198 220 / 20%);
+  text-align: left;
+}
+
+.message-content th {
+  color: #9af0f1;
+  background: rgb(39 117 130 / 22%);
+  font-weight: 600;
+}
+
+.message-content td {
+  color: #c5dfe5;
+}
+
+.message-content del {
+  color: #8ca5ad;
+}
+
+.message-content input[type="checkbox"] {
+  margin-right: 7px;
+  accent-color: #53d3dd;
+}

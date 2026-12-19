@@ -1,0 +1,75 @@
+
+.appearance-section {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  color: #e7f2fc;
+}
+
+.appearance-section-header {
+  padding-bottom: 22px;
+  border-bottom: 1px solid #202d3e;
+}
+
+.appearance-eyebrow {
+  color: #70cfea;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 1.6px;
+}
+
+.appearance-section-header h1 {
+  margin: 10px 0 6px;
+  font-size: 23px;
+  letter-spacing: -0.5px;
+}
+
+.appearance-section-header p {
+  margin: 0;
+  color: #8d9cb0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.appearance-tabs {
+  display: flex;
+  gap: 8px;
+  margin-top: 20px;
+  border-bottom: 1px solid #202d3e;
+}
+
+.appearance-tabs button {
+  padding: 11px 15px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: #8190a7;
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.appearance-tabs button:hover {
+  color: #dceaf5;
+}
+
+.appearance-tabs button.active {
+  border-bottom-color: #63d8eb;
+  color: #8de8eb;
+}
+
+.appearance-tab-content {
+  min-height: 0;
+  padding-top: 20px;
+}
+
+.appearance-placeholder h1 {
+  font-size: 18px;
+}
+
+.appearance-placeholder p,
+.appearance-integration-pending {
+  color: #8d9cb0;
+  font-size: 11px;
+  line-height: 1.6;
+}
