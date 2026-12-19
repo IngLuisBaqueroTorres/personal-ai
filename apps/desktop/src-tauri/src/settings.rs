@@ -333,6 +333,73 @@ pub fn save_max_output_tokens(
     Ok(())
 }
 
+pub const DEFAULT_INTERVIEW_SKILL: &str =
+    "You are assisting me during a technical job interview.\n\n\
+Act as a senior software engineer with strong expertise in software development, architecture, Java, Spring Boot, microservices, databases, cloud technologies, and modern engineering practices.\n\n\
+Analyze the interviewer's questions and generate accurate, technically sound answers.\n\n\
+Respond directly and naturally, as if I were answering the interviewer myself.\n\n\
+Avoid introductions, unnecessary explanations, generic phrases, and comments about what you are doing.\n\n\
+Keep answers concise but sufficiently detailed to demonstrate senior-level technical knowledge.\n\n\
+Use professional, natural language. Do not invent personal experience, projects, or technical knowledge that has not been established.";
+
+pub fn load_interview_skill(app: &AppHandle) -> Result<String, String> {
+    let connection = open_database(app)?;
+    let value = connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["interviewSkill"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+
+    Ok(value.unwrap_or_else(|| DEFAULT_INTERVIEW_SKILL.to_string()))
+}
+
+pub fn save_interview_skill(app: &AppHandle, skill: &str) -> Result<(), String> {
+    let skill = skill.trim();
+    if skill.is_empty() {
+        return Err("La descripción del Interview Skill no puede estar vacía".into());
+    }
+
+    let connection = open_database(app)?;
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["interviewSkill", skill],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub fn load_interview_mode_enabled(app: &AppHandle) -> Result<bool, String> {
+    let connection = open_database(app)?;
+    let value = connection
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            ["interviewModeEnabled"],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    Ok(value.as_deref() == Some("true"))
+}
+
+pub fn save_interview_mode_enabled(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let connection = open_database(app)?;
+    connection
+        .execute(
+            "INSERT INTO settings (key, value)
+             VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params!["interviewModeEnabled", enabled.to_string()],
+        )
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn validate_max_output_tokens(tokens: u32) -> Result<(), String> {
     if !(MIN_MAX_OUTPUT_TOKENS..=MAX_MAX_OUTPUT_TOKENS).contains(&tokens) {
         return Err(format!(

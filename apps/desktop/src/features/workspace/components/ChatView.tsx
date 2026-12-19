@@ -7,7 +7,13 @@ import {
   type DragEvent,
   type ClipboardEvent,
 } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
+  getInterviewSkill,
+  saveInterviewSkill,
+  getInterviewModeEnabled,
+  saveInterviewModeEnabled,
   generateAIResponseStream,
   listenToAIStream,
   getActiveAIProvider,
@@ -46,6 +52,63 @@ const ALLOWED_IMAGE_TYPES = [
   "image/gif",
 ];
 
+export const DEFAULT_INTERVIEW_SKILL =
+  "You are assisting me during a technical job interview.\n\n" +
+  "Act as a senior software engineer with strong expertise in software development, architecture, Java, Spring Boot, microservices, databases, cloud technologies, and modern engineering practices.\n\n" +
+  "Analyze the interviewer's questions and generate accurate, technically sound answers.\n\n" +
+  "Respond directly and naturally, as if I were answering the interviewer myself.\n\n" +
+  "Avoid introductions, unnecessary explanations, generic phrases, and comments about what you are doing.\n\n" +
+  "Keep answers concise but sufficiently detailed to demonstrate senior-level technical knowledge.\n\n" +
+  "Use professional, natural language. Do not invent personal experience, projects, or technical knowledge that has not been established.";
+
+function mergeInterviewDraft(existing: string, incoming: string): string {
+  const left = existing.trim();
+  const right = incoming.trim();
+  if (!right) return existing;
+  if (!left) return right;
+
+  const leftWords = left.split(/\s+/);
+  const rightWords = right.split(/\s+/);
+  const normalized = (word: string) =>
+    word
+      .toLocaleLowerCase("es")
+      .replace(/[^\wáéíóúüñ]+/gi, "");
+
+  const maxOverlap = Math.min(leftWords.length, rightWords.length, 12);
+  let overlap = 0;
+  for (let size = maxOverlap; size > 0; size -= 1) {
+    const leftSuffix = leftWords.slice(-size).map(normalized).join(" ");
+    const rightPrefix = rightWords.slice(0, size).map(normalized).join(" ");
+    if (leftSuffix && leftSuffix === rightPrefix) {
+      overlap = size;
+      break;
+    }
+  }
+
+  const remainder = rightWords.slice(overlap).join(" ").trim();
+  return remainder ? `${left} ${remainder}` : left;
+}
+
+function isRepeatedHallucination(text: string): boolean {
+  const words = text
+    .trim()
+    .split(/\s+/)
+    .map((word) =>
+      word
+        .toLocaleLowerCase("es")
+        .replace(/[^\wáéíóúüñ]+/gi, ""),
+    )
+    .filter(Boolean);
+  if (words.length < 12) return false;
+
+  const counts = new Map<string, number>();
+  for (const word of words) {
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  const highest = Math.max(...counts.values());
+  return highest / words.length >= 0.35;
+}
+
 export default function ChatView() {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -67,6 +130,16 @@ export default function ChatView() {
 
   const [feedback, setFeedback] = useState("");
   const [isError, setIsError] = useState(false);
+  const [interviewPanelOpen, setInterviewPanelOpen] = useState(false);
+  const [interviewSkill, setInterviewSkill] = useState(DEFAULT_INTERVIEW_SKILL);
+  const [savedInterviewSkill, setSavedInterviewSkill] =
+    useState(DEFAULT_INTERVIEW_SKILL);
+  const [interviewEnabled, setInterviewEnabled] = useState(false);
+  const [interviewListeningStatus, setInterviewListeningStatus] =
+    useState<"Disabled" | "Starting" | "Listening" | "Error">("Disabled");
+  const [interviewError, setInterviewError] = useState("");
+  const interviewContextRef = useRef<Array<{ start: number; text: string }>>([]);
+  const interviewEnabledRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -148,6 +221,142 @@ export default function ChatView() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    let unlistenRemote: UnlistenFn | undefined;
+
+    async function loadInterviewConfiguration() {
+      try {
+        const [skill] = await Promise.all([
+          getInterviewSkill(),
+          getInterviewModeEnabled(),
+        ]);
+        if (!active) return;
+        setInterviewSkill(skill);
+        setSavedInterviewSkill(skill);
+      } catch (error) {
+        if (active) {
+          setInterviewError(String(error));
+          setInterviewListeningStatus("Error");
+        }
+      }
+    }
+
+    listen<Record<string, unknown>>(
+      "remote-audio-transcription",
+      (event) => {
+        const payload = event.payload;
+        if (!interviewEnabledRef.current) return;
+
+        if (payload.type === "status") {
+          if (payload.state === "starting") {
+            setInterviewListeningStatus("Starting");
+          } else if (payload.state === "ready" || payload.state === "listening") {
+            setInterviewListeningStatus("Listening");
+            setInterviewError("");
+          } else if (payload.state === "stopped") {
+            setInterviewListeningStatus("Disabled");
+          } else if (payload.state === "device_changed") {
+            setInterviewListeningStatus("Starting");
+          } else if (payload.state === "backpressure") {
+            setInterviewListeningStatus("Listening");
+            setInterviewError("");
+          }
+          return;
+        }
+
+        if (payload.type === "ready") {
+          setInterviewListeningStatus("Listening");
+          setInterviewError("");
+          return;
+        }
+
+        if (payload.type === "error") {
+          setInterviewListeningStatus("Error");
+          setInterviewError(
+            String(payload.error || "No se pudo iniciar el audio remoto."),
+          );
+          interviewEnabledRef.current = false;
+          setInterviewEnabled(false);
+          void saveInterviewModeEnabled(false);
+          return;
+        }
+
+        if (payload.type === "result") {
+          const transcription = payload.result as
+            | { text?: string }
+            | undefined;
+          const text = transcription?.text?.trim();
+          if (!text) return;
+          if (isRepeatedHallucination(text)) return;
+
+          setDraft((current) =>
+            mergeInterviewDraft(current, text),
+          );
+
+          const start = Number(payload.chunkStart || 0);
+          const context = interviewContextRef.current;
+          context.push({ start, text });
+          const cutoff = start - 25;
+          interviewContextRef.current = context.filter(
+            (item) => item.start >= cutoff,
+          );
+        }
+      },
+    ).then((listener) => {
+      unlistenRemote = listener;
+    });
+
+    void loadInterviewConfiguration();
+
+    return () => {
+      active = false;
+      unlistenRemote?.();
+      if (interviewEnabledRef.current) {
+        void invoke("stop_interview_remote");
+      }
+    };
+  }, []);
+
+  async function saveInterviewConfiguration() {
+    try {
+      await saveInterviewSkill(interviewSkill);
+      setSavedInterviewSkill(interviewSkill);
+      setInterviewError("");
+      setFeedback("Interview Skill guardado.");
+      setIsError(false);
+    } catch (error) {
+      setInterviewError(String(error));
+    }
+  }
+
+  async function toggleInterviewMode(enabled: boolean) {
+    setInterviewError("");
+    interviewEnabledRef.current = enabled;
+    setInterviewEnabled(enabled);
+
+    try {
+      await saveInterviewModeEnabled(enabled);
+      if (enabled) {
+        setInterviewListeningStatus("Starting");
+        await invoke("start_interview_remote");
+      } else {
+        await invoke("stop_interview_remote");
+        setInterviewListeningStatus("Disabled");
+      }
+    } catch (error) {
+      interviewEnabledRef.current = false;
+      setInterviewEnabled(false);
+      setInterviewListeningStatus("Error");
+      setInterviewError(
+        typeof error === "string"
+          ? error
+          : "No se pudo configurar Interview Mode.",
+      );
+      await saveInterviewModeEnabled(false);
+    }
+  }
 
   async function handleProviderChange(
     event: ChangeEvent<HTMLSelectElement>,
@@ -498,6 +707,80 @@ export default function ChatView() {
             )}
           </select>
         )}
+        <div className="interview-toolbar">
+          <button
+            type="button"
+            className={`interview-trigger ${interviewEnabled ? "active" : ""}`}
+            onClick={() =>
+              setInterviewPanelOpen((current) => !current)
+            }
+            aria-expanded={interviewPanelOpen}
+            aria-label="Abrir Interview Mode"
+            title="Interview Mode"
+          >
+            <span aria-hidden="true">◉</span>
+          </button>
+
+          {interviewPanelOpen && (
+            <section className="interview-panel" aria-label="Interview Mode">
+              <div className="interview-panel-heading">
+                <div>
+                  <span>ENTREVISTA</span>
+                  <strong>Interview Mode</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInterviewPanelOpen(false)}
+                  aria-label="Cerrar Interview Mode"
+                >
+                  ×
+                </button>
+              </div>
+
+              <label className="interview-skill-label" htmlFor="interview-skill">
+                Interview Skill
+              </label>
+              <textarea
+                id="interview-skill"
+                className="interview-skill-editor"
+                value={interviewSkill}
+                onChange={(event) => setInterviewSkill(event.target.value)}
+                spellCheck
+              />
+
+              <button
+                type="button"
+                className="interview-save-button"
+                onClick={() => void saveInterviewConfiguration()}
+                disabled={!interviewSkill.trim() || interviewSkill === savedInterviewSkill}
+              >
+                Guardar Skill
+              </button>
+
+              <div className="interview-switch-row">
+                <span>Enable Interview Mode</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={interviewEnabled}
+                  className={`interview-switch ${interviewEnabled ? "enabled" : ""}`}
+                  onClick={() => void toggleInterviewMode(!interviewEnabled)}
+                >
+                  <span />
+                </button>
+              </div>
+
+              <div className={`interview-status ${interviewListeningStatus.toLowerCase()}`}>
+                Estado: {interviewListeningStatus}
+              </div>
+              {interviewError && (
+                <div className="interview-error" role="alert">
+                  {interviewError}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       </div>
 
       {messages.length === 0 ? (

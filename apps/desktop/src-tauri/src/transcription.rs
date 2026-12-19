@@ -4,6 +4,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tauri::Manager;
 
@@ -29,10 +30,23 @@ pub struct MicrophoneWorker {
     child: Arc<Mutex<Option<Child>>>,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
     pending: Arc<AtomicU32>,
+    remote_pending: Arc<AtomicU32>,
+    total_pending: Arc<AtomicU32>,
     generation: Arc<AtomicU64>,
 }
 
 impl MicrophoneWorker {
+    pub fn clone_worker(&self) -> Arc<Self> {
+        Arc::new(Self {
+            child: Arc::clone(&self.child),
+            stdin: Arc::clone(&self.stdin),
+            pending: Arc::clone(&self.pending),
+            remote_pending: Arc::clone(&self.remote_pending),
+            total_pending: Arc::clone(&self.total_pending),
+            generation: Arc::clone(&self.generation),
+        })
+    }
+
     pub fn start(
         &self,
         app: AppHandle,
@@ -42,9 +56,15 @@ impl MicrophoneWorker {
     ) -> Result<(), String> {
         let mut guard = self.child.lock().map_err(|_| "Estado del trabajador bloqueado".to_string())?;
         if guard.is_some() {
-            return Err("La transcripción de micrófono ya está activa".into());
+            let _ = app.emit(
+                "microphone-transcription",
+                serde_json::json!({"type":"ready","channel":"microphone"}),
+            );
+            return Ok(());
         }
         self.pending.store(0, Ordering::SeqCst);
+        self.remote_pending.store(0, Ordering::SeqCst);
+        self.total_pending.store(0, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
         let _ = app.emit(
             "microphone-transcription",
@@ -84,6 +104,8 @@ impl MicrophoneWorker {
         if let Some(stdout) = stdout {
             let app_for_output = app.clone();
             let pending_for_output = Arc::clone(&self.pending);
+            let remote_pending_for_output = Arc::clone(&self.remote_pending);
+            let total_pending_for_output = Arc::clone(&self.total_pending);
             let child_for_output = Arc::clone(&self.child);
             std::thread::spawn(move || {
                 let reader = BufReader::new(stdout);
@@ -91,11 +113,25 @@ impl MicrophoneWorker {
                     if let Ok(payload) = serde_json::from_str::<serde_json::Value>(&line) {
                         let payload_type = payload.get("type").and_then(|value| value.as_str());
                         if matches!(payload_type, Some("result") | Some("error")) {
-                            pending_for_output.try_update(
+                            let channel = payload.get("channel").and_then(|value| value.as_str()).unwrap_or("microphone");
+                            total_pending_for_output.try_update(
                                 Ordering::SeqCst,
                                 Ordering::SeqCst,
                                 |value| Some(value.saturating_sub(1)),
                             ).ok();
+                            if channel == "remote" {
+                                remote_pending_for_output.try_update(
+                                    Ordering::SeqCst,
+                                    Ordering::SeqCst,
+                                    |value| Some(value.saturating_sub(1)),
+                                ).ok();
+                            } else {
+                                pending_for_output.try_update(
+                                    Ordering::SeqCst,
+                                    Ordering::SeqCst,
+                                    |value| Some(value.saturating_sub(1)),
+                                ).ok();
+                            }
                         }
                         if payload_type == Some("error")
                             && payload.get("critical").and_then(|value| value.as_bool()) == Some(true)
@@ -107,7 +143,21 @@ impl MicrophoneWorker {
                                 }
                             }
                         }
-                        let _ = app_for_output.emit("microphone-transcription", payload);
+                        let channel = payload
+                            .get("channel")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("microphone");
+                        if channel == "remote" {
+                            let _ = app_for_output.emit(
+                                "remote-audio-transcription",
+                                payload,
+                            );
+                        } else {
+                            let _ = app_for_output.emit(
+                                "microphone-transcription",
+                                payload,
+                            );
+                        }
                     }
                 }
             });
@@ -135,10 +185,16 @@ impl MicrophoneWorker {
         session_id: String,
         sample_rate: u32,
         channels: u32,
+        channel: &str,
+        capture_ready_ms: Option<i64>,
     ) -> Result<(), String> {
-        if self.pending.load(Ordering::SeqCst) >= 3 {
+        if self.total_pending.load(Ordering::SeqCst) >= 3 {
             return Err("Máximo de tres transcripciones pendientes".into());
         }
+        let sent_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or(0);
         let prefix = format!("{session_id}:");
         if !chunk_id.starts_with(&prefix) {
             return Err("El fragmento pertenece a una sesión obsoleta".into());
@@ -153,16 +209,26 @@ impl MicrophoneWorker {
             "channels": channels,
             "sampleType": "Float32",
             "pcmBase64": pcm_base64,
+            "channel": channel,
+            "captureReadyMs": capture_ready_ms,
+            "sentMs": sent_ms,
         });
         writeln!(stdin, "{request}")
             .map_err(|error| format!("No se pudo enviar audio al trabajador Whisper: {error}"))?;
-        self.pending.fetch_add(1, Ordering::SeqCst);
+        if channel == "remote" {
+            self.remote_pending.fetch_add(1, Ordering::SeqCst);
+        } else {
+            self.pending.fetch_add(1, Ordering::SeqCst);
+        }
+        self.total_pending.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn stop(&self) -> Result<(), String> {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.pending.store(0, Ordering::SeqCst);
+        self.remote_pending.store(0, Ordering::SeqCst);
+        self.total_pending.store(0, Ordering::SeqCst);
         if let Ok(mut stdin_guard) = self.stdin.lock() {
             if let Some(stdin) = stdin_guard.as_mut() {
                 let _ = writeln!(stdin, "{{\"command\":\"stop\"}}");
@@ -173,6 +239,18 @@ impl MicrophoneWorker {
             if let Some(mut child) = child_guard.take() {
                 let _ = child.wait();
             }
+        }
+        Ok(())
+    }
+
+    pub fn reset_microphone_session(&self) -> Result<(), String> {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.pending.store(0, Ordering::SeqCst);
+        if self.remote_pending.load(Ordering::SeqCst) == 0 {
+            self.total_pending.store(0, Ordering::SeqCst);
+        } else {
+            let total = self.remote_pending.load(Ordering::SeqCst);
+            self.total_pending.store(total, Ordering::SeqCst);
         }
         Ok(())
     }
@@ -418,7 +496,7 @@ mod tests {
     #[test]
     fn pending_requests_are_capped_at_three() {
         let worker = MicrophoneWorker::default();
-        worker.pending.store(3, Ordering::SeqCst);
+        worker.total_pending.store(3, Ordering::SeqCst);
         let error = worker.send_chunk(
             String::new(),
             "session:0".into(),
@@ -426,8 +504,48 @@ mod tests {
             "session".into(),
             16000,
             1,
+            "microphone",
+            None,
         );
         assert!(error.unwrap_err().contains("tres"));
+    }
+
+    #[test]
+    fn remote_pending_requests_are_capped_independently() {
+        let worker = MicrophoneWorker::default();
+        worker.total_pending.store(3, Ordering::SeqCst);
+        let error = worker.send_chunk(
+            String::new(),
+            "remote:0".into(),
+            0.0,
+            "remote".into(),
+            16000,
+            1,
+            "remote",
+            None,
+        );
+        assert!(error.unwrap_err().contains("tres"));
+        assert_eq!(worker.pending.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn microphone_and_remote_share_global_pending_limit() {
+        let worker = MicrophoneWorker::default();
+        worker.total_pending.store(3, Ordering::SeqCst);
+        worker.pending.store(1, Ordering::SeqCst);
+        worker.remote_pending.store(1, Ordering::SeqCst);
+
+        let blocked = worker.send_chunk(
+            String::new(),
+            "session:1".into(),
+            0.0,
+            "session".into(),
+            16000,
+            1,
+            "microphone",
+            None,
+        );
+        assert!(blocked.unwrap_err().contains("tres"));
     }
 
     #[test]
@@ -435,8 +553,12 @@ mod tests {
         let worker = MicrophoneWorker::default();
         let generation = worker.generation.load(Ordering::SeqCst);
         worker.pending.store(2, Ordering::SeqCst);
+        worker.remote_pending.store(1, Ordering::SeqCst);
+        worker.total_pending.store(3, Ordering::SeqCst);
         worker.stop().unwrap();
         assert_eq!(worker.pending.load(Ordering::SeqCst), 0);
+        assert_eq!(worker.remote_pending.load(Ordering::SeqCst), 0);
+        assert_eq!(worker.total_pending.load(Ordering::SeqCst), 0);
         assert!(worker.generation.load(Ordering::SeqCst) > generation);
     }
 
@@ -477,6 +599,7 @@ pub fn send_microphone_audio_chunk(
     session_id: String,
     sample_rate: u32,
     channels: u32,
+    capture_ready_ms: Option<i64>,
 ) -> Result<(), String> {
     worker.send_chunk(
         pcm_base64,
@@ -485,11 +608,20 @@ pub fn send_microphone_audio_chunk(
         session_id,
         sample_rate,
         channels,
+        "microphone",
+        capture_ready_ms,
     )
 }
 
 #[tauri::command]
 pub fn stop_microphone_transcription(
+    worker: tauri::State<'_, MicrophoneWorker>,
+) -> Result<(), String> {
+    worker.reset_microphone_session()
+}
+
+#[tauri::command]
+pub fn stop_whisper_worker(
     worker: tauri::State<'_, MicrophoneWorker>,
 ) -> Result<(), String> {
     worker.stop()

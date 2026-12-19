@@ -677,6 +677,17 @@ h1 {
   font: 12px/1.7 "Inter", sans-serif;
 }
 
+.remote-transcription-card {
+  margin-top: 18px;
+}
+
+.remote-controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
 .main-footer {
   min-height: 42px;
   border-top: 1px solid #202a3b;

@@ -155,3 +155,19 @@ export async function getMaxOutputTokens(): Promise<number> {
 export async function saveMaxOutputTokens(tokens: number): Promise<void> {
   return invoke("save_max_output_tokens", { tokens });
 }
+
+export async function getInterviewSkill(): Promise<string> {
+  return invoke<string>("get_interview_skill");
+}
+
+export async function saveInterviewSkill(skill: string): Promise<void> {
+  return invoke("save_interview_skill", { skill });
+}
+
+export async function getInterviewModeEnabled(): Promise<boolean> {
+  return invoke<boolean>("get_interview_mode_enabled");
+}
+
+export async function saveInterviewModeEnabled(enabled: boolean): Promise<void> {
+  return invoke("save_interview_mode_enabled", { enabled });
+}

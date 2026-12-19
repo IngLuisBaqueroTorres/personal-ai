@@ -116,6 +116,12 @@ export default function VoiceSection() {
   const [liveStatus, setLiveStatus] = useState("Detenido");
   const [liveText, setLiveText] = useState("");
   const [liveError, setLiveError] = useState("");
+  const [remoteListening, setRemoteListening] = useState(false);
+  const [remoteStatus, setRemoteStatus] = useState("Detenido");
+  const [remoteText, setRemoteText] = useState("");
+  const [remoteError, setRemoteError] = useState("");
+  const [microphoneMetrics, setMicrophoneMetrics] = useState("");
+  const [remoteMetrics, setRemoteMetrics] = useState("");
   const audioContextRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
@@ -135,7 +141,8 @@ export default function VoiceSection() {
   const restartAttemptedRef = useRef(false);
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
+    let unlistenMicrophone: UnlistenFn | undefined;
+    let unlistenRemote: UnlistenFn | undefined;
 
     async function loadMicrophones() {
       try {
@@ -156,10 +163,7 @@ export default function VoiceSection() {
       const payload = event.payload;
       if (payload.type === "status") {
         if (payload.state === "preparing_model") setLiveStatus("Preparando modelo");
-        if (payload.state === "processing") {
-          setLiveStatus("Procesando");
-          inFlightRef.current = Math.max(0, inFlightRef.current);
-        }
+        if (payload.state === "processing") setLiveStatus("Procesando");
         return;
       }
       if (payload.type === "ready") {
@@ -167,7 +171,8 @@ export default function VoiceSection() {
         return;
       }
       if (payload.type === "error") {
-        setLiveError(String(payload.error || "El trabajador de transcripción falló."));
+        const message = String(payload.error || "El trabajador de transcripción falló.");
+        setLiveError(message);
         setLiveStatus("Error");
         if (
           payload.critical === true
@@ -183,8 +188,8 @@ export default function VoiceSection() {
       if (payload.type !== "result") {
         return;
       }
-      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
       const chunkId = String(payload.chunkId || "");
+      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
       if (sessionIdRef.current && !chunkId.startsWith(`${sessionIdRef.current}:`)) {
         return;
       }
@@ -194,8 +199,58 @@ export default function VoiceSection() {
         setLiveText((existing) => mergeLiveText(existing, transcription.text));
         setLiveStatus("Reconocido");
       }
+      const performance = payload.performance as Record<string, unknown> | undefined;
+      if (performance) {
+        setMicrophoneMetrics(
+          `cola ${String(performance.queueWaitMs ?? "-")} ms · inferencia ${String(performance.inferenceMs ?? "-")} ms`,
+        );
+      }
     }).then((listener) => {
-      unlisten = listener;
+      unlistenMicrophone = listener;
+    });
+
+    listen<Record<string, unknown>>("remote-audio-transcription", (event) => {
+      const payload = event.payload;
+      if (payload.type === "status") {
+        if (payload.state === "starting") setRemoteStatus("Iniciando...");
+        if (payload.state === "ready") setRemoteStatus("Escuchando");
+        if (payload.state === "listening") setRemoteStatus("Escuchando");
+        if (payload.state === "stopped") setRemoteStatus("Detenido");
+        if (payload.state === "device_changed") {
+          setRemoteStatus("Cambiando dispositivo");
+          setRemoteError("El dispositivo de salida predeterminado cambió.");
+        }
+        if (payload.state === "backpressure") {
+          setRemoteStatus("Procesando");
+          setRemoteError(String(payload.error || "Demasiados fragmentos pendientes."));
+        }
+        return;
+      }
+      if (payload.type === "ready") {
+        setRemoteStatus("Escuchando");
+        return;
+      }
+      if (payload.type === "error") {
+        setRemoteError(String(payload.error || "Error en el audio remoto."));
+        setRemoteStatus("Error");
+        return;
+      }
+      if (payload.type !== "result") return;
+      const transcription = payload.result as TranscriptionResult | undefined;
+      if (transcription?.text) {
+        setRemoteText((existing) =>
+          mergeLiveText(existing, transcription.text),
+        );
+        setRemoteStatus("Reconocido");
+      }
+      const performance = payload.performance as Record<string, unknown> | undefined;
+      if (performance) {
+        setRemoteMetrics(
+          `cola ${String(performance.queueWaitMs ?? "-")} ms · inferencia ${String(performance.inferenceMs ?? "-")} ms`,
+        );
+      }
+    }).then((listener) => {
+      unlistenRemote = listener;
     });
 
     loadMicrophones();
@@ -203,7 +258,8 @@ export default function VoiceSection() {
     navigator.mediaDevices?.addEventListener("devicechange", deviceListener);
 
     return () => {
-      unlisten?.();
+      unlistenMicrophone?.();
+      unlistenRemote?.();
       navigator.mediaDevices?.removeEventListener("devicechange", deviceListener);
       processorRef.current?.disconnect();
       sourceRef.current?.disconnect();
@@ -216,6 +272,8 @@ export default function VoiceSection() {
       streamRef.current = null;
       audioContextRef.current = null;
       void invoke("stop_microphone_transcription").catch(() => undefined);
+      void invoke("stop_remote_loopback").catch(() => undefined);
+      void invoke("stop_whisper_worker").catch(() => undefined);
     };
   }, []);
 
@@ -274,6 +332,43 @@ export default function VoiceSection() {
 
   async function stopListening() {
     stoppingRef.current = true;
+    if (
+      voiceActiveRef.current &&
+      segmentSecondsRef.current >= 0.15 &&
+      inFlightRef.current < 3
+    ) {
+      const segment = [...voiceBufferRef.current];
+      inFlightRef.current += 1;
+      const chunkId = `${sessionIdRef.current}:${chunkSequenceRef.current}`;
+      chunkSequenceRef.current += 1;
+      const pcm = encodeFloat32(segment);
+      const captureReadyMs = Date.now();
+      void invoke("send_microphone_audio_chunk", {
+        pcmBase64: arrayBufferToBase64(pcm),
+        chunkId,
+        chunkStart: Math.max(0, elapsedRef.current - segmentSecondsRef.current),
+        sessionId: sessionIdRef.current,
+        sampleRate: 16000,
+        channels: 1,
+        captureReadyMs,
+      }).then(() => {
+        const tailLength = Math.min(
+          voiceBufferRef.current.length,
+          16000 * 0.6,
+        );
+        voiceBufferRef.current =
+          voiceBufferRef.current.slice(-tailLength);
+        segmentSecondsRef.current =
+          voiceBufferRef.current.length / 16000;
+      }).catch((caught) => {
+        inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+        setLiveError(
+          typeof caught === "string"
+            ? caught
+            : "No se pudo enviar el fragmento pendiente.",
+        );
+      });
+    }
     processorRef.current?.disconnect();
     sourceRef.current?.disconnect();
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -403,13 +498,41 @@ export default function VoiceSection() {
             voiceBufferRef.current.push(sample);
             segmentSecondsRef.current = voiceBufferRef.current.length / 16000;
             silenceSecondsRef.current = 0;
+
+            if (
+              segmentSecondsRef.current >= 2.5 &&
+              inFlightRef.current < 3
+            ) {
+              const segment = [...voiceBufferRef.current];
+              inFlightRef.current += 1;
+              const chunkId = `${sessionIdRef.current}:${chunkSequenceRef.current}`;
+              chunkSequenceRef.current += 1;
+              const pcm = encodeFloat32(segment);
+              const captureReadyMs = Date.now();
+              void invoke("send_microphone_audio_chunk", {
+                pcmBase64: arrayBufferToBase64(pcm),
+                chunkId,
+                chunkStart: Math.max(0, elapsedRef.current - segmentSecondsRef.current),
+                sessionId: sessionIdRef.current,
+                sampleRate: 16000,
+                channels: 1,
+                captureReadyMs,
+              }).catch((caught) => {
+                inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+                setLiveError(
+                  typeof caught === "string"
+                    ? caught
+                    : "No se pudo enviar el fragmento de audio.",
+                );
+              });
+            }
           } else if (voiceActiveRef.current) {
             silenceSecondsRef.current += 1 / 16000;
             voiceBufferRef.current.push(sample);
             segmentSecondsRef.current = voiceBufferRef.current.length / 16000;
 
             if (
-              silenceSecondsRef.current >= 0.6 &&
+              silenceSecondsRef.current >= 1.6 &&
               segmentSecondsRef.current >= 0.15
             ) {
               const segment = voiceBufferRef.current;
@@ -418,6 +541,7 @@ export default function VoiceSection() {
                 const chunkId = `${sessionIdRef.current}:${chunkSequenceRef.current}`;
                 chunkSequenceRef.current += 1;
                 const pcm = encodeFloat32(segment);
+                const captureReadyMs = Date.now();
                 void invoke("send_microphone_audio_chunk", {
                   pcmBase64: arrayBufferToBase64(pcm),
                   chunkId,
@@ -425,6 +549,7 @@ export default function VoiceSection() {
                   sessionId: sessionIdRef.current,
                   sampleRate: 16000,
                   channels: 1,
+                  captureReadyMs,
                 }).catch((caught) => {
                   inFlightRef.current = Math.max(0, inFlightRef.current - 1);
                   setLiveError(
@@ -451,6 +576,7 @@ export default function VoiceSection() {
             const chunkId = `${sessionIdRef.current}:${chunkSequenceRef.current}`;
             chunkSequenceRef.current += 1;
             const pcm = encodeFloat32(segment);
+            const captureReadyMs = Date.now();
             void invoke("send_microphone_audio_chunk", {
               pcmBase64: arrayBufferToBase64(pcm),
               chunkId,
@@ -458,6 +584,7 @@ export default function VoiceSection() {
               sessionId: sessionIdRef.current,
               sampleRate: 16000,
               channels: 1,
+              captureReadyMs,
             }).catch((caught) => {
               inFlightRef.current = Math.max(0, inFlightRef.current - 1);
               setLiveError(
@@ -491,6 +618,37 @@ export default function VoiceSection() {
         typeof caught === "string"
           ? caught
           : "No se pudo iniciar el micrófono.",
+      );
+    }
+  }
+
+  async function startRemoteListening() {
+    setRemoteError("");
+    setRemoteStatus("Iniciando...");
+    setRemoteListening(true);
+    try {
+      await invoke("start_remote_loopback");
+    } catch (caught) {
+      setRemoteListening(false);
+      setRemoteStatus("Error");
+      setRemoteError(
+        typeof caught === "string"
+          ? caught
+          : "No se pudo iniciar la captura de audio remoto.",
+      );
+    }
+  }
+
+  async function stopRemoteListening() {
+    setRemoteListening(false);
+    setRemoteStatus("Detenido");
+    try {
+      await invoke("stop_remote_loopback");
+    } catch (caught) {
+      setRemoteError(
+        typeof caught === "string"
+          ? caught
+          : "No se pudo detener la captura de audio remoto.",
       );
     }
   }
@@ -608,12 +766,60 @@ export default function VoiceSection() {
           <span />
           {liveStatus}
         </div>
+        {microphoneMetrics && (
+          <div className="live-status">{microphoneMetrics}</div>
+        )}
         {liveError && <div className="transcription-error">{liveError}</div>}
         <textarea
           className="live-transcription-text"
           value={liveText}
           readOnly
           placeholder="La transcripción en vivo aparecerá aquí..."
+        />
+      </div>
+
+      <div className="settings-card remote-transcription-card">
+        <div className="settings-card-heading">
+          <span className="settings-icon">⌁</span>
+          <div>
+            <h3>Audio remoto de Windows</h3>
+            <p>Captura solamente la salida de audio predeterminada mediante WASAPI Loopback.</p>
+          </div>
+        </div>
+
+        <div className="remote-controls">
+          {!remoteListening ? (
+            <button type="button" className="primary-button" onClick={startRemoteListening}>
+              Iniciar audio remoto
+            </button>
+          ) : (
+            <button type="button" className="primary-button stop-button" onClick={stopRemoteListening}>
+              Detener audio remoto
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setRemoteText("")}
+            disabled={!remoteText}
+          >
+            Limpiar
+          </button>
+        </div>
+
+        <div className={`live-status ${remoteListening ? "active" : ""}`}>
+          <span />
+          {remoteStatus}
+        </div>
+        {remoteMetrics && (
+          <div className="live-status">{remoteMetrics}</div>
+        )}
+        {remoteError && <div className="transcription-error">{remoteError}</div>}
+        <textarea
+          className="live-transcription-text"
+          value={remoteText}
+          readOnly
+          placeholder="La transcripción del audio remoto aparecerá aquí..."
         />
       </div>
 

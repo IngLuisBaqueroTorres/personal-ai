@@ -1,5 +1,6 @@
 mod ai;
 mod settings;
+mod remote_loopback;
 mod transcription;
 mod ui_preferences;
 mod window_commands;
@@ -208,10 +209,41 @@ fn save_max_output_tokens(
     settings::save_max_output_tokens(&app, tokens)
 }
 
+#[tauri::command]
+fn get_interview_skill(
+    app: tauri::AppHandle,
+) -> Result<String, String> {
+    settings::load_interview_skill(&app)
+}
+
+#[tauri::command]
+fn save_interview_skill(
+    app: tauri::AppHandle,
+    skill: String,
+) -> Result<(), String> {
+    settings::save_interview_skill(&app, &skill)
+}
+
+#[tauri::command]
+fn get_interview_mode_enabled(
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    settings::load_interview_mode_enabled(&app)
+}
+
+#[tauri::command]
+fn save_interview_mode_enabled(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    settings::save_interview_mode_enabled(&app, enabled)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(transcription::MicrophoneWorker::default())
+        .manage(remote_loopback::RemoteLoopbackCapture::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -282,6 +314,11 @@ pub fn run() {
             transcription::start_microphone_transcription,
             transcription::send_microphone_audio_chunk,
             transcription::stop_microphone_transcription,
+            transcription::stop_whisper_worker,
+            remote_loopback::start_remote_loopback,
+            remote_loopback::stop_remote_loopback,
+            remote_loopback::start_interview_remote,
+            remote_loopback::stop_interview_remote,
             set_always_on_top,
             set_exclude_from_capture,
             get_settings,
@@ -299,6 +336,10 @@ pub fn run() {
             save_ai_model,
             get_max_output_tokens,
             save_max_output_tokens,
+            get_interview_skill,
+            save_interview_skill,
+            get_interview_mode_enabled,
+            save_interview_mode_enabled,
             ui_preferences::get_ui_preferences,
             ui_preferences::save_ui_preference,
             window_commands::minimize_window,
